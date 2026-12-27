@@ -1,5 +1,16 @@
 local M = { root = vim.fn.getcwd() }
 
+function M.version(path)
+    local stat = vim.uv.fs_lstat(path)
+    if not stat then return "missing" end
+    return table.concat({ stat.dev, stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }, ":")
+end
+
+function M.reserved(name)
+    return name == "assets" or vim.startswith(name, "assets/")
+        or name == "inbox.md" or vim.startswith(name, "inbox.md/")
+end
+
 function M.current()
     return vim.fs.relpath(M.root, vim.api.nvim_buf_get_name(0)) or "."
 end

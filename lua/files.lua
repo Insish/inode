@@ -1,5 +1,6 @@
 local api, uv = vim.api, vim.uv
-local root = require("paths").root
+local paths = require("paths")
+local root = paths.root
 local links = require("links")
 local M = {}
 
@@ -29,6 +30,34 @@ end
 local function available(name)
     local path = absolute(name)
     check(not uv.fs_lstat(path) and vim.fn.bufnr(path) == -1, "Already exists: " .. name)
+end
+
+-- libuv's rename replaces the destination. Linux supports an atomic no-replace flag.
+local function linux_rename()
+    local ffi = require("ffi")
+    ffi.cdef[[
+        int renameat2(int, const char *, int, const char *, unsigned int);
+        char *strerror(int);
+    ]]
+    local rename = ffi.C.renameat2
+    local at_fdcwd, noreplace = -100, 1
+    return function(from, to)
+        if rename(at_fdcwd, from, at_fdcwd, to, noreplace) ~= 0 then
+            error(ffi.string(ffi.C.strerror(ffi.errno())) .. ": " .. to, 0)
+        end
+    end
+end
+
+local native, rename_new = pcall(linux_rename)
+if not native then
+    rename_new = function(from, to)
+        check(not uv.fs_lstat(to), "Already exists: " .. to)
+        check(uv.fs_rename(from, to))
+    end
+end
+
+local function unchanged(path, version)
+    check(version ~= "missing" and paths.version(path) == version, "File changed outside inode: " .. path)
 end
 
 local function write(path, text)
@@ -63,12 +92,14 @@ local function changes(relocate, trash)
     if trash then return buffers, edits end
     for name, kind in vim.fs.dir(root, { depth = math.huge, skip = visible }) do
         if kind == "file" and visible(name) and name:match("%.md$") then
-            local lines = vim.fn.readfile(absolute(name), "b")
+            local path = absolute(name)
+            local version = paths.version(path)
+            local lines = vim.fn.readfile(path, "b")
             local text = links.relocate(lines, name, relocate(name), relocate)
             if text then
                 local buf = buffers[name]
                 check(not buf or not vim.bo[buf].modified, "Save changes first: " .. name)
-                table.insert(edits, { name = name, text = text })
+                table.insert(edits, { name = name, text = text, version = version })
             end
         end
     end
@@ -76,7 +107,7 @@ local function changes(relocate, trash)
 end
 
 -- Stage replacements before moving the source. Keep originals until every rename succeeds.
-local function apply(old, new, edits, relocate)
+local function apply(old, new, edits, relocate, version)
     local stage = check(uv.fs_mkdtemp(absolute(".move-XXXXXX")))
     local moved = false
     local ok, err = pcall(function()
@@ -84,13 +115,21 @@ local function apply(old, new, edits, relocate)
             edit.temp = stage .. "/" .. i
             write(edit.temp, edit.text)
         end
-        check(uv.fs_rename(absolute(old), absolute(new)))
+        unchanged(absolute(old), version)
+        for _, edit in ipairs(edits) do
+            unchanged(absolute(edit.name), edit.version)
+        end
+        rename_new(absolute(old), absolute(new))
         moved = true
         for _, edit in ipairs(edits) do
             edit.path = absolute(relocate(edit.name))
-            check(uv.fs_rename(edit.path, edit.temp .. ".bak"))
+            rename_new(edit.path, edit.temp .. ".bak")
             edit.saved = true
-            check(uv.fs_rename(edit.temp, edit.path))
+            -- Check the actual file captured by rename, even if it changed after the scan.
+            unchanged(edit.temp .. ".bak", edit.version)
+            local replacement = paths.version(edit.temp)
+            rename_new(edit.temp, edit.path)
+            edit.installed = replacement
         end
     end)
     for _, edit in ipairs(edits) do
@@ -98,21 +137,27 @@ local function apply(old, new, edits, relocate)
             if ok then
                 uv.fs_unlink(edit.temp .. ".bak")
             else
-                check(uv.fs_rename(edit.temp .. ".bak", edit.path))
+                if edit.installed then
+                    unchanged(edit.path, edit.installed)
+                    rename_new(edit.path, edit.temp)
+                end
+                rename_new(edit.temp .. ".bak", edit.path)
             end
         end
         if edit.temp then uv.fs_unlink(edit.temp) end
     end
     uv.fs_rmdir(stage)
     if not ok then
-        if moved then check(uv.fs_rename(absolute(new), absolute(old))) end
+        if moved then rename_new(absolute(new), absolute(old)) end
         error(err, 0)
     end
 end
 
 local function move(old, new, trash)
+    check(not paths.reserved(new), "Reserved: " .. new)
     check(uv.fs_realpath(absolute(old)) == absolute(old), "Invalid source")
     check(not vim.startswith(new, old .. "/"), "Cannot move a folder into itself")
+    local version = paths.version(absolute(old))
     local function relocate(name)
         if name == old or vim.startswith(name, old .. "/") then return new .. name:sub(#old + 1) end
         return name
@@ -129,27 +174,33 @@ local function move(old, new, trash)
     for name in pairs(buffers) do
         if name ~= old and relocate(name) ~= name then available(relocate(name)) end
     end
-    apply(old, new, edits, relocate)
+    apply(old, new, edits, relocate, version)
+    if trash then
+        local deleted = {}
+        for name, buf in pairs(buffers) do
+            if relocate(name) ~= name then deleted[buf] = true end
+        end
+        return require("tabs").remove(deleted)
+    end
+    local reload = {}
     for name, buf in pairs(buffers) do
         if relocate(name) ~= name then
-            if trash then
-                for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-                    api.nvim_win_set_buf(win, api.nvim_create_buf(true, false))
-                end
-                api.nvim_buf_delete(buf, {})
-            else
-                api.nvim_buf_set_name(buf, absolute(relocate(name)))
-                -- Neovim keeps the former name as an unloaded alternate buffer.
-                local alternate = vim.fn.bufnr(absolute(name))
-                if alternate > 0 and not api.nvim_buf_is_loaded(alternate) and vim.fn.buflisted(alternate) == 0 then
-                    api.nvim_buf_delete(alternate, {})
-                end
+            api.nvim_buf_set_name(buf, absolute(relocate(name)))
+            -- A renamed buffer must read its new path before :update accepts an existing file.
+            reload[buf] = true
+            -- Neovim keeps the former name as an unloaded alternate buffer.
+            local alternate = vim.fn.bufnr(absolute(name))
+            if alternate > 0 and not api.nvim_buf_is_loaded(alternate) and vim.fn.buflisted(alternate) == 0 then
+                api.nvim_buf_delete(alternate, {})
             end
         end
     end
     for _, edit in ipairs(edits) do
         local buf = buffers[edit.name]
-        if buf and api.nvim_buf_is_loaded(buf) then
+        if buf then reload[buf] = true end
+    end
+    for buf in pairs(reload) do
+        if api.nvim_buf_is_loaded(buf) then
             api.nvim_buf_call(buf, function() vim.cmd("silent keepjumps edit!") end)
         end
     end
@@ -167,17 +218,20 @@ function M.run(key, entry)
     local folder = entry and entry.folder
     if key == "a" or key == "A" then
         local dir = folder and old .. "/" or parent
-        if dir == "" and key == "a" then dir = "unsorted/" end
         local name = prompt(key == "a" and "New note: " or "New folder: ", dir)
         if not name or name == dir then return end
         check(visible(name) and not name:match("^/") and not name:match("/$") and not name:find("//"), "Invalid path")
         if key == "A" then
+            check(not paths.reserved(name), "Reserved: " .. name)
             available(name)
             directory(name)
         else
-            if not name:find("/") then name = "unsorted/" .. name end
             name = name:gsub("%.md$", "") .. ".md"
-            directory(name:match("^(.*)/"))
+            if name ~= "inbox.md" then
+                if not name:find("/") then name = "unsorted/" .. name end
+                check(not paths.reserved(name), "Reserved: " .. name)
+            end
+            directory(name:match("^(.*)/") or "")
             available(name)
             write(absolute(name), "# " .. vim.fs.basename(name):sub(1, -4) .. "\n\n")
         end

@@ -28,7 +28,8 @@ local function update()
         return
     end
     local mode = vim.fn.mode()
-    vim.o.statusline = " " .. (modes[mode] or mode) .. "  %<%f%m%r%=%l:%v "
+    vim.o.statusline = " " .. (modes[mode] or mode) .. "  %<%f%m%r"
+        .. " %#ErrorMsg#%{get(b:, 'save_error', 0) ? 'autosave stopped' : ''}%*%=%l:%v "
 end
 
 vim.opt.showmode = false

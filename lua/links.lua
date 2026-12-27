@@ -5,6 +5,7 @@ local destinations = vim.treesitter.query.parse("markdown_inline", "(link_destin
 
 function M.relocate(lines, before, after, relocate)
     local source = table.concat(lines, "\n")
+    if not source:find("]", 1, true) then return end
     local parser = vim.treesitter.get_string_parser(source, "markdown")
     parser:parse(true)
     local edits = {}
@@ -42,6 +43,7 @@ end
 
 function M.parse(lines, filename)
     local source = table.concat(lines, "\n")
+    if not source:find("]", 1, true) then return {} end
     local parser = vim.treesitter.get_string_parser(source, "markdown")
     local links = {}
     parser:parse(true)

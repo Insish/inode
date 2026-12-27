@@ -169,25 +169,31 @@ local function insert_image(source)
     end
 end
 
-local function zoom(key)
+local function current_image()
+    if not preview then return end
     local win = api.nvim_get_current_win()
     local buf = api.nvim_get_current_buf()
     local row = api.nvim_win_get_cursor(win)[1] - 1
     for _, image in ipairs(preview.get_images({ window = win, buffer = buf })) do
         if image.geometry.y == row and image.rendered_geometry.width then
-            local delta = key == "=" and 4 or -4
-            local width = image.rendered_geometry.width + delta * vim.v.count1
-            local target = math.max(1, math.min(width, api.nvim_win_get_width(win)))
-            vim.schedule(function()
-                if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
-                    image:render({ width = target, height = 0 })
-                    save_width(image, target)
-                end
-            end)
-            return ""
+            return image, win, buf
         end
     end
-    return key
+end
+
+local function zoom(key)
+    local image, win, buf = current_image()
+    if not image then return key end
+    local delta = key == "=" and 4 or -4
+    local width = image.rendered_geometry.width + delta * vim.v.count1
+    local target = math.max(1, math.min(width, api.nvim_win_get_width(win)))
+    vim.schedule(function()
+        if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
+            image:render({ width = target, height = 0 })
+            save_width(image, target)
+        end
+    end)
+    return ""
 end
 
 api.nvim_create_autocmd("FileType", {
@@ -206,3 +212,5 @@ api.nvim_create_autocmd("FileType", {
 })
 
 setup_preview()
+
+return { current = current_image }

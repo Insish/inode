@@ -14,7 +14,10 @@ end
 
 local function forget(buf)
     local i = index(buf)
-    if i then table.remove(tabs, i) end
+    if i then
+        table.remove(tabs, i)
+        vim.o.showtabline = #tabs > 1 and 2 or 0
+    end
     recent[buf] = nil
 end
 
@@ -59,10 +62,12 @@ local function visible(buf)
 end
 
 local function editor()
+    if api.nvim_win_get_config(0).relative ~= "" then return false end
     local tree = vim.t.tree_win
     if tree and api.nvim_get_current_win() == tree then
         api.nvim_set_current_win(vim.w[tree].note_win)
     end
+    return true
 end
 
 local function beside(buf)
@@ -77,7 +82,7 @@ local function beside(buf)
 end
 
 function M.open(buf, action)
-    editor()
+    if not editor() then return end
     local win = visible(buf)
     if win then
         api.nvim_set_current_win(win)
@@ -103,7 +108,7 @@ local function cycle(step)
 end
 
 local function split()
-    editor()
+    if not editor() then return end
     local windows = layout.editors()
     if #windows > 1 then
         for _, win in ipairs(windows) do
@@ -121,7 +126,7 @@ local function split()
 end
 
 local function close()
-    editor()
+    if not editor() then return end
     local buf = api.nvim_get_current_buf()
     local i = index(buf)
     if not i then return end
@@ -140,6 +145,24 @@ local function close()
     end
     forget(buf)
     track()
+end
+
+function M.remove(deleted)
+    local origin = api.nvim_get_current_win()
+    -- Exclude hidden notes in the same deleted folder from the replacement tabs.
+    for buf in pairs(deleted) do
+        if not visible(buf) then forget(buf) end
+    end
+    for _, win in ipairs(layout.editors()) do
+        if deleted[api.nvim_win_get_buf(win)] then
+            api.nvim_set_current_win(win)
+            close()
+        end
+    end
+    if api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) end
+    for buf in pairs(deleted) do
+        if api.nvim_buf_is_valid(buf) then api.nvim_buf_delete(buf, {}) end
+    end
 end
 
 local function move(step)
@@ -186,7 +209,7 @@ vim.keymap.set("n", "<C-l>", function() move(1) end)
 vim.keymap.set("n", "<C-w>", close, { nowait = true })
 vim.keymap.set("n", "<Space>v", split, { desc = "Toggle side by side" })
 vim.keymap.set({ "n", "i" }, "<C-Tab>", function()
-    if vim.b.picker then return end
+    if api.nvim_win_get_config(0).relative ~= "" then return end
     local items = vim.list_slice(tabs)
     table.sort(items, function(a, b) return (recent[a] or 0) > (recent[b] or 0) end)
     require("switcher")(items, function(buf) M.open(buf, "tab") end)

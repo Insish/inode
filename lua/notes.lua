@@ -20,9 +20,9 @@ local function read_notes()
         end
     end
 
-    -- Loaded buffers include drafts and edits that have not reached disk.
+    -- Closed tabs can still have a loaded buffer with an older copy of the file.
     for _, buf in ipairs(api.nvim_list_bufs()) do
-        if api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" then
+        if api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" and vim.bo[buf].modified then
             local name = vim.fs.relpath(root, api.nvim_buf_get_name(buf))
             if name and visible(name) and name:match("%.md$") then
                 files[name] = buf
@@ -70,12 +70,15 @@ local function search(notes, create)
         note.text = vim.tbl_map(normalize, note.lines)
     end
     return function(input)
-        local folder, title = input:match("^(.*[/])(.*)$")
+        local url = input:match("^%a[%w+.-]*://")
+        local folder, title
+        if not url then folder, title = input:match("^(.*[/])(.*)$") end
         folder, title = folder or "", vim.trim(title or input)
         if folder:match("^/") or folder:find("//", 1, true) or not visible(folder) then return {} end
         local query = normalize(title)
-        local target = folder == "" and "unsorted/" or folder
-        local can_create = create and query ~= "" and (folder ~= "" or (query ~= "inbox" and query ~= "inbox.md"))
+        local inbox = folder == "" and (query == "inbox" or query == "inbox.md")
+        local target = inbox and "" or (folder == "" and "unsorted/" or folder)
+        local can_create = create and not url and query ~= "" and not paths.reserved(target)
         local exact, titles, matches = {}, {}, {}
         for _, note in ipairs(notes) do
             if not vim.startswith(note.folder, folder) then goto continue end
@@ -98,7 +101,7 @@ local function search(notes, create)
         local results = vim.list_extend(exact, titles)
         vim.list_extend(results, matches)
         if can_create then
-            local name = new_name(target, query, names)
+            local name = inbox and "inbox.md" or new_name(target, query, names)
             table.insert(results, { name = name, title = title, label = "+ " .. title .. "  ·  " .. name, new = true })
         end
         return results
@@ -121,18 +124,34 @@ local function prepare_folder(name, create)
 end
 
 local function open(note, action)
+    if api.nvim_win_get_config(0).relative ~= "" then return end
     local path = vim.fs.joinpath(root, note.name)
+    if note.new and paths.reserved(note.name) and note.name ~= "inbox.md" then
+        return vim.notify("Reserved: " .. note.name, vim.log.levels.WARN)
+    end
     if not prepare_folder(note.name, note.new) then
         return vim.notify("Cannot access folder: " .. vim.fs.dirname(note.name), vim.log.levels.WARN)
     end
-    if note.new and (vim.uv.fs_lstat(path) or vim.fn.bufexists(path) == 1) then
+    local stat = vim.uv.fs_lstat(path)
+    local existing = vim.fn.bufnr(path)
+    if note.new and (stat or existing ~= -1) then
         return vim.notify("Already exists: " .. note.name, vim.log.levels.WARN)
+    end
+    if not note.new and (not stat or stat.type ~= "file") and not (existing > 0 and vim.bo[existing].modified) then
+        return vim.notify("Cannot open note: " .. note.name, vim.log.levels.WARN)
+    end
+    if existing > 0 and api.nvim_buf_is_loaded(existing) and not vim.bo[existing].modified then
+        vim.cmd("checktime " .. existing)
     end
     vim.cmd("normal! m'")
     local buf = vim.fn.bufadd(vim.fn.fnamemodify(path, ":."))
     require("tabs").open(buf, action)
     vim.bo.buflisted = true
     if note.new then
+        -- Another process can create the file between the existence check and BufReadPost.
+        if vim.b.disk_version ~= "missing" then
+            return vim.notify("Cannot create note: " .. note.name, vim.log.levels.WARN)
+        end
         api.nvim_buf_set_lines(0, 0, -1, false, { "# " .. note.title, "", "" })
         api.nvim_win_set_cursor(0, { 3, 0 })
         require("autosave").save()

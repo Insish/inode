@@ -11,6 +11,12 @@ local function context()
             "R|refresh", "ctrl-l|focus editor", "q|close explorer",
         }
     end
+    if vim.b.picker == "tabs" then
+        return "tabs", {
+            "ctrl-tab / j|next tab", "k / up|previous tab",
+            "enter|open selection", "esc|cancel",
+        }
+    end
     if vim.b.picker then
         local link = vim.b.picker == "link"
         local rows = { "tab / down|next result", "shift-tab / up|previous result",
@@ -24,7 +30,12 @@ local function context()
         return vim.b.picker, rows
     end
     if api.nvim_get_current_line():match("!%[.-%]%(") then
-        return "image", { "=|zoom in", "-|zoom out", "space p|paste image", ":Image path|insert image file" }
+        local rows = { "space p|paste image", ":Image path|insert image file" }
+        if require("images").current() then
+            table.insert(rows, 1, "=|zoom in")
+            table.insert(rows, 2, "-|zoom out")
+        end
+        return "image", rows
     end
     return "editor", {
         "space f|find or create note", "space e|toggle explorer",

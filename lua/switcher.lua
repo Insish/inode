@@ -78,8 +78,10 @@ local function switch(items, choose)
     bind({ "<Esc>", "<C-Esc>", "<C-c>" }, function() finish(false) end)
     bind({ "<CR>", "<2-LeftMouse>" }, function() finish(true) end)
     api.nvim_create_autocmd("WinLeave", {
-        buffer = buf, once = true,
-        callback = function() vim.schedule(function() finish(false) end) end,
+        buffer = buf,
+        callback = function()
+            if not vim.b[buf].showing_help then vim.schedule(function() finish(false) end) end
+        end,
     })
     if ok and held then
         api.nvim_create_autocmd("WinClosed", { pattern = tostring(win), once = true, callback = release })
