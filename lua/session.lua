@@ -32,6 +32,7 @@ function M.restore(tabs, recent)
             local buf = vim.fn.bufadd(path)
             if buf > 0 then
                 vim.bo[buf].buflisted = true
+                vim.b[buf].disk_version = paths.version(path)
                 table.insert(tabs, buf)
                 recent[buf] = type(entry.rank) == "number" and -entry.rank or -i
                 if entry.pane == 1 or entry.pane == 2 then panes[entry.pane] = buf end

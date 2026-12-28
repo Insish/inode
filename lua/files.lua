@@ -161,6 +161,16 @@ local function apply(old, new, edits, relocate, version)
     end
 end
 
+function M.rename_buffer(buf, path)
+    local old = api.nvim_buf_get_name(buf)
+    api.nvim_buf_set_name(buf, path)
+    -- Neovim keeps the former name as an unloaded alternate buffer.
+    local alternate = vim.fn.bufnr(old)
+    if alternate > 0 and not api.nvim_buf_is_loaded(alternate) and vim.fn.buflisted(alternate) == 0 then
+        api.nvim_buf_delete(alternate, {})
+    end
+end
+
 local function move(old, new, trash)
     check(not paths.reserved(new), "Reserved: " .. new)
     check(uv.fs_realpath(absolute(old)) == absolute(old), "Invalid source")
@@ -193,14 +203,9 @@ local function move(old, new, trash)
     local reload = {}
     for name, buf in pairs(buffers) do
         if relocate(name) ~= name then
-            api.nvim_buf_set_name(buf, absolute(relocate(name)))
+            M.rename_buffer(buf, absolute(relocate(name)))
             -- A renamed buffer must read its new path before :update accepts an existing file.
             reload[buf] = true
-            -- Neovim keeps the former name as an unloaded alternate buffer.
-            local alternate = vim.fn.bufnr(absolute(name))
-            if alternate > 0 and not api.nvim_buf_is_loaded(alternate) and vim.fn.buflisted(alternate) == 0 then
-                api.nvim_buf_delete(alternate, {})
-            end
         end
     end
     for _, edit in ipairs(edits) do
@@ -210,6 +215,8 @@ local function move(old, new, trash)
     for buf in pairs(reload) do
         if api.nvim_buf_is_loaded(buf) then
             api.nvim_buf_call(buf, function() vim.cmd("silent keepjumps edit!") end)
+        else
+            vim.b[buf].disk_version = paths.version(api.nvim_buf_get_name(buf))
         end
     end
     vim.cmd.redrawtabline()

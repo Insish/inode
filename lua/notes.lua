@@ -75,9 +75,12 @@ local function search(notes, create)
                 table.insert(titles, note)
             else
                 for i, text in ipairs(note.text) do
-                    if text:find(query, 1, true) then
+                    local start = text:find(query, 1, true)
+                    if start then
                         local label = note.label .. "  ·  " .. vim.trim(note.lines[i])
-                        table.insert(matches, { name = note.name, title = note.title, label = label, row = i })
+                        -- Normalized apostrophes can occupy fewer bytes than the original characters.
+                        local offset = vim.fn.strchars(text:sub(1, start - 1))
+                        table.insert(matches, { name = note.name, title = note.title, label = label, row = i, offset = offset })
                         break
                     end
                 end
@@ -138,14 +141,20 @@ local function open(note, action)
     require("tabs").open(buf, action)
     vim.bo.buflisted = true
     if note.row then
-        api.nvim_win_set_cursor(0, { math.min(note.row, api.nvim_buf_line_count(0)), 0 })
+        local row = math.min(note.row, api.nvim_buf_line_count(0))
+        local line = api.nvim_buf_get_lines(0, row - 1, row, false)[1]
+        local col = vim.fn.byteidxcomp(line, note.offset or 0)
+        api.nvim_win_set_cursor(0, { row, math.max(0, col) })
         vim.cmd("normal! zz")
     end
 end
 
 local function find()
+    if vim.bo.buftype ~= "" and vim.bo.filetype ~= "inode-tree" then return end
     picker("notes", search(read_notes(), true), open)
 end
+
+vim.keymap.set("n", "<Space>f", find, { desc = "Find or create a note" })
 
 local function insert_link()
     picker("link", search(read_notes(), false), function(note)
@@ -196,7 +205,6 @@ api.nvim_create_autocmd("FileType", {
     pattern = "markdown",
     callback = function(event)
         local opts = { buffer = event.buf }
-        vim.keymap.set("n", "<Space>f", find, { buffer = event.buf, desc = "Find or create a note" })
         vim.keymap.set("n", "<Space>l", insert_link, { buffer = event.buf, desc = "Insert link" })
         vim.keymap.set("n", "<Space>b", backlinks, { buffer = event.buf, desc = "Backlinks" })
         vim.keymap.set("n", "<CR>", follow, opts)

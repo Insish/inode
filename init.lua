@@ -13,6 +13,7 @@ require("tabs")
 require("images")
 require("notes")
 require("tree")
+require("watch")
 require("help")
 
 local hints = require("plugins")("which-key")

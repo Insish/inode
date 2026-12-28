@@ -6,6 +6,7 @@ local function context()
     if vim.bo.filetype == "inode-tree" then
         return "explorer", {
             "j / k|move down / up", "enter|open note or toggle folder",
+            "space f|find or create note",
             "shift-enter|open side by side", "a|new note", "A|new folder",
             "r|rename", "m|move", "d|move to trash", "y|copy relative path",
             "R|refresh", "ctrl-l|focus editor", "q|close explorer",

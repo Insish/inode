@@ -121,6 +121,19 @@ local function toggle()
     vim.keymap.set("n", "<S-CR>", function() select_entry("split") end, opts)
     vim.keymap.set("n", "q", toggle, opts)
     vim.keymap.set("n", "R", follow, opts)
+    local external = api.nvim_create_autocmd("User", {
+        pattern = "InodeFilesChanged",
+        callback = function(event)
+            if not api.nvim_win_is_valid(win) then return true end
+            local entry = rows[api.nvim_win_get_cursor(win)[1]]
+            local selected = entry and entry.path
+            local moved = selected and event.data[selected]
+            if moved then
+                for slash in moved:gmatch("()/") do expanded[moved:sub(1, slash - 1)] = true end
+            end
+            draw(moved or selected)
+        end,
+    })
     for _, key in ipairs({ "gf", "gF" }) do
         vim.keymap.set("n", key, "<Nop>", opts)
     end
@@ -141,6 +154,7 @@ local function toggle()
         once = true,
         callback = function()
             api.nvim_del_autocmd(refresh)
+            api.nvim_del_autocmd(external)
             vim.t[tab].tree_win = nil
             vim.schedule(function()
                 if api.nvim_get_current_tabpage() ~= tab or vim.v.exiting ~= vim.NIL then return end
