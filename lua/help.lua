@@ -39,6 +39,9 @@ local function context()
         return "image", rows
     end
     return "editor", {
+        "enter (insert)|continue or end list", "space x|toggle checkbox",
+        "select + space b|bold", "select + space i|italic",
+        "select + space c|inline code", "select + space l|link to clipboard URL",
         "space f|find or create note", "space e|toggle explorer",
         "space p|paste image", "space l|insert link", "space b|backlinks",
         "enter|follow link", "ctrl-tab|recent tabs", "gt / gT|next / previous tab",
