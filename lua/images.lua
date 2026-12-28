@@ -1,6 +1,7 @@
 local api = vim.api
 local uv = vim.uv
 local paths = require("paths")
+local assets = require("assets")
 local preview
 local sizes = vim.fs.joinpath(paths.state, "image-widths")
 
@@ -162,6 +163,7 @@ local function insert_image(source)
     end
 
     local link = "![image](" .. relative .. ")"
+    assets.track(api.nvim_get_current_buf(), name)
     if api.nvim_get_current_line() == "" then
         api.nvim_set_current_line(link)
     else
@@ -180,6 +182,56 @@ local function current_image()
             return image, win, buf
         end
     end
+end
+
+local function fullscreen()
+    local source = current_image()
+    if not source then return false end
+    local buf = api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+    vim.bo[buf].modifiable = false
+    vim.bo[buf].filetype = "inode-image"
+    local function bounds()
+        return { relative = "editor", row = 0, col = 0, width = vim.o.columns,
+            height = math.max(1, vim.o.lines - vim.o.cmdheight - 1) }
+    end
+    local config = bounds()
+    config.style, config.zindex, config.border = "minimal", 90, "none"
+    local win = api.nvim_open_win(buf, true, config)
+    local image
+    local function close()
+        if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
+    end
+    local function render()
+        if not api.nvim_win_is_valid(win) then return end
+        local width, height = api.nvim_win_get_width(win), api.nvim_win_get_height(win)
+        local term = require("image/utils/term").get_size()
+        local w, h = require("image/utils/math").adjust_to_aspect_ratio(
+            term, source.image_width, source.image_height, width, height)
+        image:render({ width = w, height = h, x = math.floor((width - w) / 2), y = math.floor((height - h) / 2) })
+    end
+    for _, key in ipairs({ "<Esc>", "q", "<CR>" }) do
+        vim.keymap.set("n", key, close, { buffer = buf })
+    end
+    api.nvim_create_autocmd("BufWipeout", { buffer = buf, callback = function()
+        if image then image:clear() end
+    end })
+    api.nvim_create_autocmd("WinLeave", { buffer = buf, callback = function() vim.schedule(close) end })
+    api.nvim_create_autocmd("VimResized", { buffer = buf, callback = function()
+        api.nvim_win_set_config(win, bounds())
+        vim.schedule(render)
+    end })
+    local ok, err = pcall(function()
+        image = assert(preview.from_file(source.original_path, {
+            window = win, buffer = buf, namespace = "inode-viewer",
+        }), "Image unavailable")
+        render()
+    end)
+    if not ok then
+        close()
+        vim.notify(tostring(err), vim.log.levels.WARN)
+    end
+    return true
 end
 
 local function zoom(key)
@@ -214,4 +266,4 @@ api.nvim_create_autocmd("FileType", {
 
 setup_preview()
 
-return { current = current_image }
+return { current = current_image, fullscreen = fullscreen }

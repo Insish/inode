@@ -10,6 +10,10 @@ local modes = {
 }
 
 local function update()
+    if vim.bo.filetype == "inode-image" then
+        vim.o.statusline = " image %=esc return "
+        return
+    end
     if vim.bo.filetype == "inode-help" then
         vim.o.statusline = " shortcuts %=esc close "
         return

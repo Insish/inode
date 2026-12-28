@@ -70,6 +70,12 @@ local function write(path, text)
     end
 end
 
+function M.create_note(name)
+    local fd, err = uv.fs_open(absolute(name), "wx", 384)
+    if not fd then return nil, err end
+    return uv.fs_close(fd)
+end
+
 local function visible(name)
     return not name:match("^%.") and not name:find("/.", 1, true)
 end
@@ -228,14 +234,11 @@ function M.run(key, entry)
             available(name)
             directory(name)
         else
-            name = name:gsub("%.md$", "") .. ".md"
-            if name ~= "inbox.md" then
-                if not name:find("/") then name = "unsorted/" .. name end
-                check(not paths.reserved(name), "Reserved: " .. name)
-            end
+            name = paths.note_name(name)
+            check(name == "inbox.md" or not paths.reserved(name), "Reserved: " .. name)
             directory(name:match("^(.*)/") or "")
             available(name)
-            write(absolute(name), "# " .. vim.fs.basename(name):sub(1, -4) .. "\n\n")
+            check(M.create_note(name))
         end
         return name, key == "a"
     end

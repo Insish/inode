@@ -32,6 +32,7 @@ local function context()
     if api.nvim_get_current_line():match("!%[.-%]%(") then
         local rows = { "space p|paste image", ":Image path|insert image file" }
         if require("images").current() then
+            table.insert(rows, 1, "enter|view fullscreen")
             table.insert(rows, 1, "=|zoom in")
             table.insert(rows, 2, "-|zoom out")
         end

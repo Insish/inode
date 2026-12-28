@@ -1,6 +1,12 @@
 local root = vim.fn.getcwd()
 local M = { root = root, state = vim.fs.joinpath(vim.fs.dirname(root), ".inode") }
 
+function M.note_name(name)
+    name = name:gsub("%.md$", "") .. ".md"
+    if name == "inbox.md" or name:find("/", 1, true) then return name end
+    return "unsorted/" .. name
+end
+
 function M.version(path)
     local stat = vim.uv.fs_lstat(path)
     if not stat then return "missing" end

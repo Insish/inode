@@ -201,6 +201,9 @@ api.nvim_create_autocmd("VimEnter", {
             M.open(ordered[1], "tab")
             previous = ordered[2]
             for i, buf in ipairs(ordered) do recent[buf] = -i end
+        else
+            local missing = not vim.uv.fs_lstat(vim.fs.joinpath(root, "inbox.md"))
+            require("notes").open({ name = "inbox.md", new = missing }, "tab")
         end
         api.nvim_create_autocmd("VimLeavePre", {
             callback = function()

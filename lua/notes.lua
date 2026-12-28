@@ -49,24 +49,10 @@ local function read_notes()
     return notes
 end
 
-local function new_name(folder, query, names)
-    local stem = query:gsub("%.md$", ""):gsub("[^a-z0-9]+", "-"):gsub("^%-", ""):gsub("%-$", "")
-    if stem == "" then stem = os.date("note-%Y%m%d-%H%M%S") end
-    stem = folder .. stem
-    local name, suffix = stem .. ".md", 2
-    while names[name] do
-        name = stem .. "-" .. suffix .. ".md"
-        suffix = suffix + 1
-    end
-    return name
-end
-
 local function search(notes, create)
-    local names = {}
     for _, note in ipairs(notes) do
         note.folder = note.name:match("^(.*/)") or ""
         note.filename = normalize(vim.fs.basename(note.name))
-        names[normalize(note.name)] = true
         note.text = vim.tbl_map(normalize, note.lines)
     end
     return function(input)
@@ -76,9 +62,9 @@ local function search(notes, create)
         folder, title = folder or "", vim.trim(title or input)
         if folder:match("^/") or folder:find("//", 1, true) or not visible(folder) then return {} end
         local query = normalize(title)
-        local inbox = folder == "" and (query == "inbox" or query == "inbox.md")
-        local target = inbox and "" or (folder == "" and "unsorted/" or folder)
-        local can_create = create and not url and query ~= "" and not paths.reserved(target)
+        local name = paths.note_name(folder .. title)
+        local target = name:match("^(.*/)") or ""
+        local can_create = create and not url and query ~= "" and visible(name) and not paths.reserved(target)
         local exact, titles, matches = {}, {}, {}
         for _, note in ipairs(notes) do
             if not vim.startswith(note.folder, folder) then goto continue end
@@ -101,7 +87,7 @@ local function search(notes, create)
         local results = vim.list_extend(exact, titles)
         vim.list_extend(results, matches)
         if can_create then
-            local name = inbox and "inbox.md" or new_name(target, query, names)
+            title = vim.fs.basename(name):sub(1, -4)
             table.insert(results, { name = name, title = title, label = "+ " .. title .. "  ·  " .. name, new = true })
         end
         return results
@@ -137,6 +123,10 @@ local function open(note, action)
     if note.new and (stat or existing ~= -1) then
         return vim.notify("Already exists: " .. note.name, vim.log.levels.WARN)
     end
+    if note.new then
+        local ok, err = require("files").create_note(note.name)
+        if not ok then return vim.notify(err, vim.log.levels.WARN) end
+    end
     if not note.new and (not stat or stat.type ~= "file") and not (existing > 0 and vim.bo[existing].modified) then
         return vim.notify("Cannot open note: " .. note.name, vim.log.levels.WARN)
     end
@@ -147,15 +137,7 @@ local function open(note, action)
     local buf = vim.fn.bufadd(vim.fn.fnamemodify(path, ":."))
     require("tabs").open(buf, action)
     vim.bo.buflisted = true
-    if note.new then
-        -- Another process can create the file between the existence check and BufReadPost.
-        if vim.b.disk_version ~= "missing" then
-            return vim.notify("Cannot create note: " .. note.name, vim.log.levels.WARN)
-        end
-        api.nvim_buf_set_lines(0, 0, -1, false, { "# " .. note.title, "", "" })
-        api.nvim_win_set_cursor(0, { 3, 0 })
-        require("autosave").save()
-    elseif note.row then
+    if note.row then
         api.nvim_win_set_cursor(0, { math.min(note.row, api.nvim_buf_line_count(0)), 0 })
         vim.cmd("normal! zz")
     end
@@ -196,6 +178,7 @@ local function backlinks()
 end
 
 local function follow()
+    if require("images").fullscreen() then return end
     local row, col = unpack(api.nvim_win_get_cursor(0))
     for _, link in ipairs(links.parse(api.nvim_buf_get_lines(0, 0, -1, false), paths.current())) do
         if link.row == row and link.first <= col and col < link.last then
