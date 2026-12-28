@@ -1,5 +1,6 @@
 vim.opt.runtimepath:prepend(vim.fn.expand("<sfile>:p:h"))
 vim.opt.shortmess:append("I")
+vim.opt.backupdir:remove(".")
 vim.g.mapleader = " "
 
 require("theme")

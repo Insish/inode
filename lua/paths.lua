@@ -1,4 +1,5 @@
-local M = { root = vim.fn.getcwd() }
+local root = vim.fn.getcwd()
+local M = { root = root, state = vim.fs.joinpath(vim.fs.dirname(root), ".inode") }
 
 function M.version(path)
     local stat = vim.uv.fs_lstat(path)

@@ -1,4 +1,4 @@
-local config = vim.fs.dirname(vim.fn.stdpath("config"))
+local config = vim.env.INODE_CONFIG_HOME or vim.fs.dirname(vim.fn.stdpath("config"))
 local palette = vim.fs.joinpath(config, "nvim", "colors", "palette.lua")
 
 local function apply()

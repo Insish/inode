@@ -1,7 +1,17 @@
 #!/bin/sh
 
-export NVIM_APPNAME=inode
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
-mkdir -p "$root/notes" || exit 1
+mkdir -p -m 700 "$root/.inode" "$root/notes" || exit 1
+
+# The palette and optional plugins come from the user's Neovim installation.
+export INODE_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export INODE_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export NVIM_APPNAME=inode
+export XDG_CONFIG_HOME="$root/.inode/config"
+export XDG_DATA_HOME="$root/.inode/data"
+export XDG_STATE_HOME="$root/.inode/state"
+export XDG_CACHE_HOME="$root/.inode/cache"
+unset NVIM_LOG_FILE
+
 cd "$root/notes" || exit 1
 exec nvim -u "$root/init.lua" "$@"

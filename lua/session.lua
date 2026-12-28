@@ -1,7 +1,7 @@
 local api, uv = vim.api, vim.uv
-local root = require("paths").root
-local state = vim.fn.stdpath("state")
-local file = vim.fs.joinpath(state, "tabs-" .. vim.fn.sha256(root) .. ".json")
+local paths = require("paths")
+local root, state = paths.root, paths.state
+local file = vim.fs.joinpath(state, "session.json")
 local M = {}
 
 local function note_path(name)

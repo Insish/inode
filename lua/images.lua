@@ -2,7 +2,7 @@ local api = vim.api
 local uv = vim.uv
 local paths = require("paths")
 local preview
-local sizes = vim.fs.joinpath(vim.fn.stdpath("state"), "image-widths")
+local sizes = vim.fs.joinpath(paths.state, "image-widths")
 
 local destinations = vim.treesitter.query.parse("markdown_inline", "(image (link_destination) @path)")
 
@@ -43,7 +43,8 @@ api.nvim_create_autocmd("BufWinEnter", {
 })
 
 local function size_file(image)
-    return vim.fs.joinpath(sizes, vim.fn.sha256(image.original_path))
+    local name = vim.fs.relpath(paths.root, image.original_path) or image.original_path
+    return vim.fs.joinpath(sizes, vim.fn.sha256(name))
 end
 
 local function restore_width(image)
