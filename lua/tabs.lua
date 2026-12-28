@@ -1,10 +1,17 @@
 local api = vim.api
 local layout = require("layout")
+local session = require("session")
 local root = require("paths").root
 local M = {}
 local tabs = {}
 local recent = {}
 local active, previous
+
+local function recent_tabs()
+    local items = vim.list_slice(tabs)
+    table.sort(items, function(a, b) return (recent[a] or 0) > (recent[b] or 0) end)
+    return items
+end
 
 local function index(buf)
     for i, id in ipairs(tabs) do
@@ -24,6 +31,7 @@ end
 local function track()
     local buf = api.nvim_get_current_buf()
     if vim.bo[buf].buftype ~= "" or not vim.tbl_contains(layout.editors(), api.nvim_get_current_win()) then return end
+    session.restore_cursor(buf)
     if active ~= buf then
         previous, active = active, buf
         recent[buf] = vim.uv.hrtime()
@@ -176,6 +184,32 @@ local function move(step)
 end
 
 vim.o.hidden = true
+api.nvim_create_autocmd("VimEnter", {
+    once = true,
+    nested = true,
+    callback = function()
+        if #tabs > 0 or vim.fn.argc() ~= 0 or vim.bo.modified or vim.bo.buftype ~= "" or api.nvim_buf_get_name(0) ~= "" then
+            return
+        end
+        local panes = session.restore(tabs, recent)
+        local ordered = recent_tabs()
+        if panes[1] and panes[2] then
+            M.open(panes[1], "tab")
+            M.open(panes[2], "split")
+        end
+        if ordered[1] then
+            M.open(ordered[1], "tab")
+            previous = ordered[2]
+            for i, buf in ipairs(ordered) do recent[buf] = -i end
+        end
+        api.nvim_create_autocmd("VimLeavePre", {
+            callback = function()
+                local ok, err = pcall(session.save, tabs, recent_tabs())
+                if not ok then vim.notify("Could not save tabs: " .. err, vim.log.levels.WARN) end
+            end,
+        })
+    end,
+})
 if vim.env.KITTY_WINDOW_ID and api.nvim_ui_send then
     -- Kitty routes Ctrl+Tab to inode only while this terminal variable is set.
     api.nvim_create_autocmd({ "VimEnter", "VimResume" }, {
@@ -210,9 +244,7 @@ vim.keymap.set("n", "<C-w>", close, { nowait = true })
 vim.keymap.set("n", "<Space>v", split, { desc = "Toggle side by side" })
 vim.keymap.set({ "n", "i" }, "<C-Tab>", function()
     if api.nvim_win_get_config(0).relative ~= "" then return end
-    local items = vim.list_slice(tabs)
-    table.sort(items, function(a, b) return (recent[a] or 0) > (recent[b] or 0) end)
-    require("switcher")(items, function(buf) M.open(buf, "tab") end)
+    require("switcher")(recent_tabs(), function(buf) M.open(buf, "tab") end)
 end)
 vim.keymap.set("n", "gt", function() cycle(1) end)
 vim.keymap.set("n", "gT", function() cycle(-1) end)

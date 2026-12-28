@@ -77,7 +77,9 @@ end
 local function changes(relocate, trash)
     local buffers, edits = {}, {}
     for _, buf in ipairs(api.nvim_list_bufs()) do
-        if vim.bo[buf].buftype ~= "" or not api.nvim_buf_is_loaded(buf) then goto continue end
+        if vim.bo[buf].buftype ~= "" or not (api.nvim_buf_is_loaded(buf) or vim.bo[buf].buflisted) then
+            goto continue
+        end
         local name = vim.fs.relpath(root, api.nvim_buf_get_name(buf))
         if name and visible(name) and name:match("%.md$") then
             local moved = relocate(name) ~= name
