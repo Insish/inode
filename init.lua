@@ -3,6 +3,16 @@ vim.opt.shortmess:append("I")
 vim.opt.backupdir:remove(".")
 vim.g.mapleader = " "
 
+vim.o.langremap = false
+vim.o.langmap = table.concat({
+    "йцукенгшщзхї;qwertyuiop[]",
+    [[ЙЦУКЕНГШЩЗХЇ;QWERTYUIOP{}]],
+    [[фівапролджєґ;asdfghjkl\;'\\]],
+    [[ФІВАПРОЛДЖЄҐ;ASDFGHJKL:\"\|]],
+    [[ячсмитьбю;zxcvbnm\,.]],
+    [[ЯЧСМИТЬБЮ;ZXCVBNM<>]],
+}, ",")
+
 require("theme")
 require("layout")
 require("statusline")
