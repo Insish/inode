@@ -100,9 +100,12 @@ api.nvim_create_autocmd("FileType", {
             if keys then api.nvim_feedkeys(vim.keycode(keys), "in", false) end
         end, { buffer = buf })
         vim.keymap.set("n", "<Space>x", toggle, { buffer = buf, desc = "Toggle checkbox" })
-        for key, mark in pairs({ b = "**", i = "*", c = "`" }) do
-            vim.keymap.set("x", "<Space>" .. key, function() format(mark) end, { buffer = buf })
+        local function bind_format(key, mark, desc)
+            vim.keymap.set("x", "<Space>" .. key, function() format(mark) end, { buffer = buf, desc = desc })
         end
+        bind_format("b", "**", "Bold")
+        bind_format("i", "*", "Italic")
+        bind_format("c", "`", "Inline code")
         vim.keymap.set("x", "<Space>l", function()
             local url = web_url(vim.fn.getreg("+"))
             if url then format(nil, url) else vim.notify("Copy a URL first") end

@@ -54,7 +54,7 @@ local function restore_width(image)
         local width = tonumber(vim.fn.readfile(file, "", 1)[1])
         if width and width >= 1 then return width end
     end
-    return api.nvim_win_get_width(image.window or 0)
+    return math.max(1, math.floor(api.nvim_win_get_width(image.window or 0) / 2))
 end
 
 local function save_width(image, width)

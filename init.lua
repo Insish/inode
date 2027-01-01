@@ -30,6 +30,6 @@ local hints = require("plugins")("which-key")
 if hints then
     hints.setup({
         preset = "helix",
-        triggers = { { "<leader>", mode = "n" } },
+        triggers = { { "<leader>", mode = "nx" } },
     })
 end
