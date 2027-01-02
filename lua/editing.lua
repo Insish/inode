@@ -45,6 +45,35 @@ local function toggle()
     api.nvim_buf_set_text(0, row, col, row, col + #vim.trim(box), { value })
 end
 
+local styles = { ["**"] = "strong_emphasis", ["*"] = "emphasis", ["`"] = "code_span" }
+
+local function unwrap(mark, row, col, text)
+    vim.treesitter.get_parser(0, "markdown"):parse({ row, row + 1 })
+    local node = vim.treesitter.get_node({ pos = { row, col }, ignore_injections = false })
+    while node do
+        if node:type() == styles[mark] then
+            local start, first, finish, last = node:range()
+            local raw = vim.treesitter.get_node_text(node, 0)
+            local width = mark == "`" and #raw:match("^`+") or #mark
+            local inner = raw:sub(width + 1, -width - 1)
+            if mark == "`" and inner:match("^ .* $") and inner:find("%S") then
+                inner = inner:sub(2, -2)
+            end
+            -- A selection can include the delimiters or just their visible content.
+            local gap = col - first
+            local padding = raw:sub(1, gap)
+            local wrapped = gap > 0 and padding:match("^[*_]+$") and raw == padding .. text .. padding:reverse()
+            if start == row and ((gap == 0 and raw == text) or wrapped
+                or (mark == "`" and text == inner and (gap == width or gap == width + 1))) then
+                vim.cmd.normal({ args = { vim.keycode("<Esc>") }, bang = true })
+                api.nvim_buf_set_text(0, start, first, finish, last, vim.split(inner, "\n"))
+                return true
+            end
+        end
+        node = node:parent()
+    end
+end
+
 local function format(mark, url)
     local mode = vim.fn.mode()
     if mode ~= "v" and mode ~= "V" then return end
@@ -56,6 +85,11 @@ local function format(mark, url)
     local lines = api.nvim_buf_get_text(0, row, col, finish, last[3], {})
     local left, text, right = table.concat(lines, "\n"):match("^(%s*)(.-)(%s*)$")
     if text == "" then return end
+    if mark then
+        local _, offset = left:gsub("\n", "")
+        local start = offset == 0 and col + #left or #left:match("[^\n]*$")
+        if unwrap(mark, row + offset, start, text) then return end
+    end
     if url then
         text = text:gsub("([%[%]\\])", "\\%1")
         url = url:gsub("%(", "%%28"):gsub("%)", "%%29")
