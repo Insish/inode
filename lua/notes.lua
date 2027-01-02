@@ -77,10 +77,12 @@ local function search(notes, create)
                 for i, text in ipairs(note.text) do
                     local start = text:find(query, 1, true)
                     if start then
-                        local label = note.label .. "  ·  " .. vim.trim(note.lines[i])
                         -- Normalized apostrophes can occupy fewer bytes than the original characters.
                         local offset = vim.fn.strchars(text:sub(1, start - 1))
-                        table.insert(matches, { name = note.name, title = note.title, label = label, row = i, offset = offset })
+                        table.insert(matches, {
+                            name = note.name, title = note.title, lines = note.lines,
+                            row = i, offset = offset, length = vim.fn.strchars(query),
+                        })
                         break
                     end
                 end
@@ -91,9 +93,9 @@ local function search(notes, create)
         vim.list_extend(results, matches)
         if can_create then
             title = vim.fs.basename(name):sub(1, -4)
-            table.insert(results, { name = name, title = title, label = "+ " .. title .. "  ·  " .. name, new = true })
+            table.insert(results, { name = name, title = title, new = true })
         end
-        return results
+        return results, folder
     end
 end
 
@@ -174,7 +176,9 @@ local function backlinks()
                 if link.name == name then
                     local text = vim.trim(note.lines[link.row])
                     local label = note.label .. "  ·  " .. text
-                    table.insert(items, { name = note.name, row = link.row, label = label })
+                    table.insert(items, {
+                        name = note.name, title = note.title, label = label, row = link.row, lines = note.lines,
+                    })
                 end
             end
         end

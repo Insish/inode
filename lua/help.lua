@@ -20,7 +20,7 @@ local function context()
     end
     if vim.b.picker then
         local link = vim.b.picker == "link"
-        local rows = { "tab / down|next result", "shift-tab / up|previous result",
+        local rows = { "tab / ctrl-n / down|next result", "shift-tab / ctrl-p / up|previous result",
             link and "enter|insert link" or "enter|open selection" }
         if not link then table.insert(rows, "shift-enter|open side by side") end
         if vim.b.picker == "notes" then
@@ -56,11 +56,15 @@ function M.show()
     local origin = api.nvim_get_current_win()
     local title, rows = context()
     local lines = {}
+    local key_width = 17
+    for _, row in ipairs(rows) do
+        key_width = math.max(key_width, row:find("|", 1, true) + 1)
+    end
     for i, row in ipairs(rows) do
         local key, action = row:match("^(.-)|(.*)$")
-        lines[i] = ("  %-17s%s"):format(key, action)
+        lines[i] = "  " .. key .. string.rep(" ", key_width - #key) .. action
     end
-    local width = math.max(1, math.min(48, vim.o.columns - 4))
+    local width = math.max(1, math.min(31 + key_width, vim.o.columns - 4))
     local height = math.max(1, math.min(#lines, vim.o.lines - 5))
     local buf = api.nvim_create_buf(false, true)
     vim.bo[buf].bufhidden = "wipe"
@@ -68,7 +72,7 @@ function M.show()
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
     for i = 0, #lines - 1 do
-        api.nvim_buf_set_extmark(buf, ns, i, 0, { end_col = 19, hl_group = "Directory" })
+        api.nvim_buf_set_extmark(buf, ns, i, 0, { end_col = 2 + key_width, hl_group = "Directory" })
     end
     local insert = vim.fn.mode() == "i"
     local cursor = api.nvim_win_get_cursor(0)
